@@ -10,6 +10,7 @@ import com.doseclock.backend.repository.ExpenseRepository;
 import com.doseclock.backend.repository.MedicalReportRepository;
 import com.doseclock.backend.repository.MedicineRepository;
 import com.doseclock.backend.repository.ReminderLogRepository;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,8 +56,10 @@ public class DoseClockService {
         this.reminderLogRepository = reminderLogRepository;
     }
 
+    private static final Sort BY_ID_ASC = Sort.by(Sort.Direction.ASC, "id");
+
     public List<Medicine> getAllMedicines() {
-        return medicineRepository.findAll();
+        return medicineRepository.findAll(BY_ID_ASC);
     }
 
     @Transactional
@@ -248,7 +251,7 @@ public class DoseClockService {
             return paused;
         }
 
-        List<Medicine> medicines = medicineRepository.findAll();
+        List<Medicine> medicines = medicineRepository.findAll(BY_ID_ASC);
         long takenCount = medicines.stream()
                 .filter(m -> "taken".equalsIgnoreCase(m.getStatus()))
                 .count();
@@ -275,14 +278,14 @@ public class DoseClockService {
         summary.put("pendingCount", pendingCount);
         summary.put("lowStockMedicines", lowStock);
         summary.put("medicines", medicines);
-        summary.put("upcomingVisits", doctorVisitRepository.findAll());
+        summary.put("upcomingVisits", doctorVisitRepository.findAll(BY_ID_ASC));
         summary.put("recentReminders", reminderLogRepository.findAllByOrderByCreatedAtDesc());
         summary.put("disclaimer", "Synthetic demo data only. Not medical or dosing advice.");
         return summary;
     }
 
     public List<MedicalReport> getAllReports() {
-        return medicalReportRepository.findAll();
+        return medicalReportRepository.findAll(BY_ID_ASC);
     }
 
     @Transactional
@@ -297,7 +300,7 @@ public class DoseClockService {
     }
 
     public List<Expense> getAllExpenses() {
-        return expenseRepository.findAll();
+        return expenseRepository.findAll(BY_ID_ASC);
     }
 
     @Transactional
@@ -306,7 +309,7 @@ public class DoseClockService {
     }
 
     public List<DoctorVisit> getAllVisits() {
-        return doctorVisitRepository.findAll();
+        return doctorVisitRepository.findAll(BY_ID_ASC);
     }
 
     @Transactional
@@ -318,7 +321,7 @@ public class DoseClockService {
     }
 
     public Map<String, Object> generateDoctorQuestions() {
-        List<Medicine> medicines = medicineRepository.findAll();
+        List<Medicine> medicines = medicineRepository.findAll(BY_ID_ASC);
         List<MedicalReport> reports = medicalReportRepository.findAll();
         List<String> questions = new ArrayList<>();
 

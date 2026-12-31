@@ -4,8 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "node dev.mjs",
+    "dev:backend": "cmd /c \"cd backend && gradlew.bat bootRun --no-daemon --no-watch-fs\"",
     "dev:frontend": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
+    "build:backend": "cmd /c \"cd backend && gradlew.bat bootJar --no-daemon\"",
+    "test:backend": "cmd /c \"cd backend && gradlew.bat test --no-daemon\"",
     "start": "npm --prefix frontend run start",
     "install:all": "npm --prefix frontend install"
   }

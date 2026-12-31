@@ -58,8 +58,8 @@ public class DoseClockController {
     @PatchMapping("/medicines/{id}/status")
     public Medicine updateDoseStatus(
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body) {
-        Object statusValue = body.get("status");
+            @RequestBody(required = false) Map<String, Object> body) {
+        Object statusValue = body == null ? null : body.get("status");
         String status = statusValue == null ? null : statusValue.toString();
         return doseClockService.updateDoseStatus(id, status);
     }
@@ -67,8 +67,8 @@ public class DoseClockController {
     @PatchMapping("/medicines/{id}/stock")
     public Medicine updateStock(
             @PathVariable Long id,
-            @RequestBody Map<String, Object> body) {
-        Object stockValue = body.get("availableTablets");
+            @RequestBody(required = false) Map<String, Object> body) {
+        Object stockValue = body == null ? null : body.get("availableTablets");
         if (stockValue == null) {
             throw new IllegalArgumentException("availableTablets is required.");
         }
@@ -104,8 +104,9 @@ public class DoseClockController {
     }
 
     @PatchMapping("/caregiver/consent")
-    public Map<String, Object> updateCaregiverConsent(@RequestBody Map<String, Object> body) {
-        Object consentValue = body.get("consentGranted");
+    public Map<String, Object> updateCaregiverConsent(
+            @RequestBody(required = false) Map<String, Object> body) {
+        Object consentValue = body == null ? null : body.get("consentGranted");
         if (consentValue == null) {
             throw new IllegalArgumentException("consentGranted is required.");
         }

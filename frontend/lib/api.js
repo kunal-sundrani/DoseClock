@@ -1,15 +1,25 @@
 const rawBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081/api").replace(/\/+$/, "");
 const API_BASE = rawBase.endsWith("/api") ? rawBase : `${rawBase}/api`;
+const REQUEST_TIMEOUT_MS = 8000;
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
-    },
-    cache: "no-store",
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      signal: options.signal || AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+      },
+      cache: "no-store",
+    });
+  } catch (cause) {
+    const err = new Error(`Backend unreachable at ${API_BASE}`);
+    err.isNetworkError = true;
+    err.cause = cause;
+    throw err;
+  }
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
@@ -22,6 +32,7 @@ async function request(path, options = {}) {
     }
     const err = new Error(message);
     err.status = res.status;
+    err.isNetworkError = res.status >= 502 && res.status <= 504;
     throw err;
   }
 
@@ -31,6 +42,8 @@ async function request(path, options = {}) {
 
 export const api = {
   baseUrl: API_BASE,
+
+  health: () => request("/health"),
 
   // Medicines
   getMedicines: () => request("/medicines"),

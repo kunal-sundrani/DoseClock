@@ -71,6 +71,9 @@ export function DoseProvider({ children }) {
   const [apiError, setApiError] = useState("");
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
+  const retryTimerRef = useRef(null);
+  const mountedRef = useRef(true);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -132,11 +135,29 @@ export function DoseProvider({ children }) {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    let retryTimer = null;
+  const syncFromBackendRef = useRef(null);
 
-    async function loadInitial(isRetry = false) {
+  const scheduleReconnect = useCallback(() => {
+    clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = setTimeout(() => {
+      if (mountedRef.current && syncFromBackendRef.current) {
+        syncFromBackendRef.current(true);
+      }
+    }, 3000);
+  }, []);
+
+  const markBackendUnreachable = useCallback(() => {
+    setIsLive(false);
+    setApiError(
+      `Backend unreachable at ${api.baseUrl}. Showing synthetic local demo data.`,
+    );
+    scheduleReconnect();
+  }, [scheduleReconnect]);
+
+  const syncFromBackend = useCallback(
+    async (isRetry = false) => {
+      if (syncInFlightRef.current) return false;
+      syncInFlightRef.current = true;
       if (!isRetry) setLoading(true);
       try {
         const [medsRes, repsRes, expsRes, visitsRes, remsRes, careRes] = await Promise.all([
@@ -147,7 +168,7 @@ export function DoseProvider({ children }) {
           api.getReminders(),
           api.getCaregiverSummary(),
         ]);
-        if (!active) return;
+        if (!mountedRef.current) return false;
 
         if (Array.isArray(medsRes) && medsRes.length > 0) {
           setMedicines(medsRes.map(normalizeMedicine));
@@ -170,27 +191,37 @@ export function DoseProvider({ children }) {
             setConsentState(careRes.consentGranted);
           }
         }
+        clearTimeout(retryTimerRef.current);
         setIsLive(true);
         setApiError("");
-      } catch (err) {
-        if (!active) return;
-        setIsLive(false);
-        setApiError(
-          `Backend unreachable at ${api.baseUrl}. Showing synthetic local demo data.`,
-        );
-        retryTimer = setTimeout(() => {
-          if (active) loadInitial(true);
-        }, 3000);
+        return true;
+      } catch {
+        if (!mountedRef.current) return false;
+        markBackendUnreachable();
+        return false;
       } finally {
-        if (active && !isRetry) setLoading(false);
+        syncInFlightRef.current = false;
+        if (mountedRef.current && !isRetry) setLoading(false);
       }
-    }
-    loadInitial();
+    },
+    [markBackendUnreachable],
+  );
+
+  syncFromBackendRef.current = syncFromBackend;
+
+  const retryConnection = useCallback(() => {
+    clearTimeout(retryTimerRef.current);
+    return syncFromBackend(true);
+  }, [syncFromBackend]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    syncFromBackend(false);
     return () => {
-      active = false;
-      if (retryTimer) clearTimeout(retryTimer);
+      mountedRef.current = false;
+      clearTimeout(retryTimerRef.current);
     };
-  }, []);
+  }, [syncFromBackend]);
 
   const addMedicine = useCallback(
     async (medicineInput) => {
@@ -217,6 +248,7 @@ export function DoseProvider({ children }) {
           showToast(tr(`${normalized.name} added`, `${normalized.name} जोड़ी गई`));
           return { ok: true, medicine: normalized };
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not add medicine.", "दवा जोड़ी नहीं जा सकी।"), "warning");
           return { ok: false, error: err.message };
         }
@@ -226,7 +258,7 @@ export function DoseProvider({ children }) {
       showToast(tr(`${normalized.name} added (demo)`, `${normalized.name} जोड़ी गई (डेमो)`));
       return { ok: true, medicine: normalized };
     },
-    [isLive, refreshCaregiverSummary, showToast, tr],
+    [isLive, markBackendUnreachable, refreshCaregiverSummary, showToast, tr],
   );
 
   const updateMedicine = useCallback(
@@ -263,6 +295,7 @@ export function DoseProvider({ children }) {
           showToast(tr(`${normalized.name} updated`, `${normalized.name} अपडेट की गई`));
           return { ok: true, medicine: normalized };
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not update medicine.", "दवा अपडेट नहीं हो सकी।"), "warning");
           return { ok: false, error: err.message };
         }
@@ -272,7 +305,7 @@ export function DoseProvider({ children }) {
       showToast(tr(`${normalized.name} updated (demo)`, `${normalized.name} अपडेट की गई (डेमो)`));
       return { ok: true, medicine: normalized };
     },
-    [isLive, medicines, refreshCaregiverSummary, showToast, tr],
+    [isLive, markBackendUnreachable, medicines, refreshCaregiverSummary, showToast, tr],
   );
 
   const setDoseStatus = useCallback(
@@ -310,6 +343,7 @@ export function DoseProvider({ children }) {
           await refreshCaregiverSummary();
         } catch (err) {
           setMedicines(prevMedicines);
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not update dose status.", "खुराक की स्थिति अपडेट नहीं हो सकी।"), "warning");
           return;
         }
@@ -374,6 +408,7 @@ export function DoseProvider({ children }) {
           );
           return;
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Refill failed.", "रीफ़िल विफल रहा।"), "warning");
           return;
         }
@@ -386,7 +421,7 @@ export function DoseProvider({ children }) {
         tr(`${med.name} refilled · +${amount} tablets`, `${med.name} रीफ़िल · +${amount} गोलियाँ`),
       );
     },
-    [isLive, medicines, refreshCaregiverSummary, showToast, tr],
+    [isLive, markBackendUnreachable, medicines, refreshCaregiverSummary, showToast, tr],
   );
 
   const setStock = useCallback(
@@ -406,6 +441,7 @@ export function DoseProvider({ children }) {
           );
           return;
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Stock update failed.", "स्टॉक अपडेट विफल रहा।"), "warning");
           return;
         }
@@ -418,7 +454,7 @@ export function DoseProvider({ children }) {
         tr(`${med.name} stock updated to ${value} tablets`, `${med.name} स्टॉक ${value} गोलियाँ किया गया`),
       );
     },
-    [isLive, medicines, refreshCaregiverSummary, showToast, tr],
+    [isLive, markBackendUnreachable, medicines, refreshCaregiverSummary, showToast, tr],
   );
 
   const setConsent = useCallback(
@@ -434,6 +470,7 @@ export function DoseProvider({ children }) {
           return;
         } catch (err) {
           setConsentState(!granted);
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not update consent.", "सहमति अपडेट नहीं हो सकी।"), "warning");
           return;
         }
@@ -444,7 +481,7 @@ export function DoseProvider({ children }) {
           : { consentGranted: false, message: "Caregiver access is paused by the patient." },
       );
     },
-    [isLive, refreshCaregiverSummary, refreshReminders, showToast, tr],
+    [isLive, markBackendUnreachable, refreshCaregiverSummary, refreshReminders, showToast, tr],
   );
 
   const addExpense = useCallback(
@@ -460,6 +497,7 @@ export function DoseProvider({ children }) {
           setExpenses((list) => [normalizeExpense(saved), ...list]);
           return { ok: true };
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not save expense.", "खर्च सहेजा नहीं जा सका।"), "warning");
           return { ok: false, error: err.message };
         }
@@ -467,7 +505,7 @@ export function DoseProvider({ children }) {
       setExpenses((list) => [{ id: makeId("e"), ...expense }, ...list]);
       return { ok: true };
     },
-    [isLive, showToast, tr],
+    [isLive, markBackendUnreachable, showToast, tr],
   );
 
   const addAppointment = useCallback(
@@ -485,6 +523,7 @@ export function DoseProvider({ children }) {
           setAppointments((list) => [...list, normalizeVisit(saved)]);
           return { ok: true };
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not save appointment.", "अपॉइंटमेंट सहेजा नहीं जा सका।"), "warning");
           return { ok: false, error: err.message };
         }
@@ -492,7 +531,7 @@ export function DoseProvider({ children }) {
       setAppointments((list) => [...list, { id: makeId("v"), ...appointment }]);
       return { ok: true };
     },
-    [isLive, showToast, tr],
+    [isLive, markBackendUnreachable, showToast, tr],
   );
 
   const addReport = useCallback(
@@ -509,6 +548,7 @@ export function DoseProvider({ children }) {
           setReports((list) => [normalizeReport(saved), ...list]);
           return { ok: true, data: saved };
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not save report.", "रिपोर्ट सहेजी नहीं जा सकी।"), "warning");
           return { ok: false, error: err.message };
         }
@@ -516,15 +556,20 @@ export function DoseProvider({ children }) {
       setReports((list) => [{ id: makeId("r"), ...report }, ...list]);
       return { ok: true };
     },
-    [isLive, showToast, tr],
+    [isLive, markBackendUnreachable, showToast, tr],
   );
 
   const fetchVisitQuestions = useCallback(async () => {
     if (isLive) {
-      return api.getVisitQuestions();
+      try {
+        return await api.getVisitQuestions();
+      } catch (err) {
+        if (err?.isNetworkError) markBackendUnreachable();
+        return null;
+      }
     }
     return null;
-  }, [isLive]);
+  }, [isLive, markBackendUnreachable]);
 
   const sendTestReminderLog = useCallback(
     async (enabledKeys, customMessage) => {
@@ -538,6 +583,7 @@ export function DoseProvider({ children }) {
           setNotifications((list) => [normalizeReminder(saved), ...list]);
           return { ok: true };
         } catch (err) {
+          if (err?.isNetworkError) markBackendUnreachable();
           showToast(err.message || tr("Could not log test reminder.", "टेस्ट रिमाइंडर दर्ज नहीं हो सका।"), "warning");
           return { ok: false };
         }
@@ -557,7 +603,7 @@ export function DoseProvider({ children }) {
       );
       return { ok: true };
     },
-    [isLive, pushNotification, showToast, tr],
+    [isLive, markBackendUnreachable, pushNotification, showToast, tr],
   );
 
   const toggleChannel = useCallback((key) => {
@@ -581,6 +627,7 @@ export function DoseProvider({ children }) {
       loading,
       isLive,
       apiError,
+      retryConnection,
       medicines,
       addMedicine,
       updateMedicine,
@@ -618,6 +665,7 @@ export function DoseProvider({ children }) {
       loading,
       isLive,
       apiError,
+      retryConnection,
       medicines,
       addMedicine,
       updateMedicine,

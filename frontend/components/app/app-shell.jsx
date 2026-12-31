@@ -57,15 +57,24 @@ function AppFooter() {
 }
 
 function ApiBanner() {
-  const { apiError, loading } = useDose();
+  const { apiError, loading, retryConnection, tr } = useDose();
   if (loading || !apiError) return null;
   return (
     <div
       role="status"
-      className="mx-4 mt-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-2.5 text-sm font-medium text-warning-foreground md:mx-8"
+      className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-2.5 text-sm font-medium text-warning-foreground md:mx-8"
     >
-      <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-      <span>{apiError}</span>
+      <span className="flex items-center gap-2">
+        <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+        <span>{apiError}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => retryConnection()}
+        className="rounded-lg border border-warning/40 bg-background/70 px-3 py-1 text-xs font-semibold hover:bg-background"
+      >
+        {tr("Retry", "पुनः प्रयास करें")}
+      </button>
     </div>
   );
 }
