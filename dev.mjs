@@ -40,6 +40,16 @@ function shutdown(code = 0) {
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
+async function waitForBackend(backend, timeoutMs = 90000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (shuttingDown || backend.exitCode !== null) return false;
+    if (await isBackendHealthy()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return false;
+}
+
 async function main() {
   const alreadyUp = await isBackendHealthy();
 
@@ -64,6 +74,15 @@ async function main() {
         shutdown(code);
       }
     });
+
+    console.log(`[doseclock] Waiting for backend at ${healthUrl}...`);
+    const ready = await waitForBackend(backend);
+    if (shuttingDown || backend.exitCode !== null) return;
+    if (ready) {
+      console.log(`[doseclock] Backend ready at ${healthUrl}`);
+    } else {
+      console.warn(`[doseclock] Backend still starting; starting frontend anyway (it will auto-retry).`);
+    }
   }
 
   console.log("[doseclock] Starting frontend on http://localhost:3000...");

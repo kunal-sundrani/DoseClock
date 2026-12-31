@@ -7,6 +7,13 @@ plugins {
 group = 'com.doseclock'
 version = '0.0.1-SNAPSHOT'
 
+// Avoid OneDrive ReadOnly/ReparsePoint file locks breaking Gradle :compileJava on Windows
+if (System.getProperty('os.name').toLowerCase().contains('win')
+		&& projectDir.absolutePath.toLowerCase().contains('onedrive')) {
+	def localAppData = System.getenv('LOCALAPPDATA') ?: System.getProperty('java.io.tmpdir')
+	layout.buildDirectory = file("${localAppData}/DoseClock/backend-build")
+}
+
 java {
 	sourceCompatibility = JavaVersion.VERSION_17
 	targetCompatibility = JavaVersion.VERSION_17
